@@ -99,7 +99,29 @@ def _deploying_account() -> str:
 
 
 _SSH_USER: str = _deploying_account()
-_SSH_KEY: str = os.path.expanduser(str(_ssh_cfg.get("key", "") or ""))
+
+
+def _configured_key() -> str:
+    """The login key: SSH_KEY from the environment when set, else the config's
+    ssh.key. The environment wins so a deployment can name the key once — in the
+    secrets file it already passes to the container — instead of in two places.
+
+    Only an absolute path is usable. The value is used verbatim *inside* the
+    container, where `~` is /root rather than the deploying account's home, so a
+    tilde would resolve to a key that isn't there.
+    """
+    env_key = (os.environ.get("SSH_KEY") or "").strip()
+    if env_key.startswith("~"):
+        logger.warning(
+            "ignoring SSH_KEY=%s: the path is used verbatim inside the container, where "
+            "'~' is /root and not the deploying account's home. Set an absolute path.",
+            env_key,
+        )
+        env_key = ""
+    return env_key or os.path.expanduser(str(_ssh_cfg.get("key", "") or ""))
+
+
+_SSH_KEY: str = _configured_key()
 
 if _SSH_KEY and not os.path.exists(_SSH_KEY):
     raise RuntimeError(
